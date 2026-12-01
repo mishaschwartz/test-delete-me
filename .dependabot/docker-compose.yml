@@ -2,4 +2,4 @@ services: # test222
   magpie:
     image: docker.io/pavics/magpie:5.5.0  # ./components/magpie
   postgres-magpie:
-    image: docker.io/library/postgres:9.6  # ./components/magpie
+    image: docker.io/library/postgres:19.0  # ./components/magpie
