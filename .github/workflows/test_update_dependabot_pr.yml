@@ -29,29 +29,33 @@ jobs:
 
       - name: Update relevant file
         run: |
-          # Determine which service was updated by the dependabot PR
           set -x
+          
+          # Determine which service was updated by the dependabot PR
           UPDATE_DIFF="$(git diff origin/${{ github.base_ref }} HEAD --no-color -- .dependabot/docker-compose.yml)"
           UPDATED_SERVICE="$(echo "${UPDATE_DIFF}" | grep '^-[[:space:]]' -B1 | head -1 | sed 's/^[[:space:]]*\([^:]\{1,\}\):/\1/')"
+
           # Determine which default.env file contains the environment variable that needs to be updated to reflect the version update
           UPDATED_FILE="$(echo "${UPDATE_DIFF}" | grep '^-[[:space:]]' | head -1 | grep -o '# .*$' | tr -d '[#[:space:]]' )"
           COMPOSE_FILE="birdhouse/${UPDATED_FILE}/docker-compose-extra.yml"
           ENV_FILE="birdhouse/${UPDATED_FILE}/default.env"
+
           # Update the environment variable that contains the version information
-          VARIABLE_PREFIX="$(tail -n+"$(grep -n "^[[:space:]]*${UPDATED_SERVICE}:[[:space:]]*$" "${COMPOSE_FILE}" | head -1 | cut -f1 -d:)" "$COMPOSE_FILE" | grep 'image:' | head -1 | cut -d: -f 2- | sed 's/[[:space:]]*\${\(.*\)_IMAGE}/\1/')"
+          # Note: this matches the variable name referred to by the changed image (everything before the string "_IMAGE")
+          VARIABLE_PREFIX="$(tail -n+"$(grep -n "^[[:space:]]*${UPDATED_SERVICE}:[[:space:]]*$" "${COMPOSE_FILE}" | head -1 | cut -f1 -d:)" "$COMPOSE_FILE" | grep 'image:' | head -1 | cut -d: -f 2- | sed 's/[[:space:]]*\${\(.*\)_IMAGE.*/\1/')"
           PREV_VERSION_REGEX="$(echo ${{ steps.dependabot-metadata.outputs.previous-version }} | sed 's/\./\\./g')"
           NEW_VERSION_REGEX="$(echo ${{ steps.dependabot-metadata.outputs.new-version }} | sed 's/\./\\./g')"
           sed -i "/^export ${VARIABLE_PREFIX}_VERSION=/ s/${PREV_VERSION_REGEX}/${NEW_VERSION_REGEX}/" "${ENV_FILE}"
+
           # Describe the version update in the CHANGES.md file
           MESSAGE="update ${{ steps.dependabot-metadata.outputs.dependency-names }} from ${{ steps.dependabot-metadata.outputs.previous-version }} to ${{ steps.dependabot-metadata.outputs.new-version }}"
           CURRENT_VERSION="$(cut -d' ' -f1 RELEASE.txt | sed 's/\./\\./g')"
           sed -i "\:^\[Unreleased\]:,\:\[${CURRENT_VERSION}\]: s:^\[\/\/\].*\|^##\sChanges:## Changes\n\n- ${MESSAGE}:" CHANGES.md # if there is a [//] placeholder or ## Changes heading
-          git diff --exit-code CHANGES.md > /dev/null && sed -i "\:\[${CURRENT_VERSION}\]:i ## Changes\n\n- ${MESSAGE}\n" CHANGES.md # otherwise add the changes to the end of the Unreleased section
+          git diff --exit-code -- CHANGES.md > /dev/null && sed -i "\:\[${CURRENT_VERSION}\]:i ## Changes\n\n- ${MESSAGE}\n" CHANGES.md # otherwise add the changes to the end of the Unreleased section
+
           git diff
           # Add and commit changes
           git add "$ENV_FILE" CHANGES.md
           git config --local user.email "github-actions[bot]@users.noreply.github.com"
           git config --local user.name "github-actions[bot]"
           git commit -m "$MESSAGE"
-        env:
-          PR_URL: ${{github.event.pull_request.html_url}}
